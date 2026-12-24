@@ -1,0 +1,71 @@
+services:
+
+  user-service:
+    build:
+      context: ./backend/user-service
+    image: user-service:v1
+    ports:
+      - "8081:8081"
+    env_file:
+      - .env
+    environment:
+      DB_HOST: ecommerce-mysql
+      DB_PORT: 3306
+      DB_NAME: user_db
+    networks:
+      - ecommerce-network
+    restart: unless-stopped
+
+  product-service:
+    build:
+      context: ./backend/product-service
+    image: product-service:v1
+    ports:
+      - "8082:8082"
+    env_file:
+      - .env
+    environment:
+      DB_HOST: ecommerce-mysql
+      DB_PORT: 3306
+      DB_NAME: product_db
+    networks:
+      - ecommerce-network
+    restart: unless-stopped
+
+  order-service:
+    build:
+      context: ./backend/order-service
+    image: order-service:v1
+    ports:
+      - "8083:8083"
+    env_file:
+      - .env
+    environment:
+      DB_HOST: ecommerce-mysql
+      DB_PORT: 3306
+      DB_NAME: order_db
+      PRODUCT_SERVICE_URL: http://product-service:8082
+    depends_on:
+      - product-service
+    networks:
+      - ecommerce-network
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    image: ecommerce-frontend:v1
+    ports:
+      - "80:80"
+    depends_on:
+      - user-service
+      - product-service
+      - order-service
+    networks:
+      - ecommerce-network
+    restart: unless-stopped
+
+networks:
+  ecommerce-network:
+    external: true
+    name: ecommerce-network
