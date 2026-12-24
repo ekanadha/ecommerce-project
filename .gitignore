@@ -1,10 +1,23 @@
+# Terraform
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfvars
+**/*.tfvars.json
+*.tfplan
+
+# Environment secrets
 .env
 .env.*
 !.env.example
-frontend/.env
-target/
+
+# Java
+**/target/
+
+# Node
+**/node_modules/
+**/dist/
+
+# IDE
 .idea/
 .vscode/
-*.iml
-node_modules/
-dist/
