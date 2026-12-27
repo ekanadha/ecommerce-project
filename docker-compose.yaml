@@ -1,56 +1,122 @@
 services:
 
+  # ---------------- MYSQL DATABASE ----------------
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    env_file:
+      - .env
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: user_db
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks:
+      - app-network
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mysqladmin ping -h 127.0.0.1 -uroot -p"$${MYSQL_ROOT_PASSWORD}" --silent
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ---------------- USER SERVICE ----------------
   user-service:
     build:
       context: ./backend/user-service
-    image: user-service:v1
-    ports:
-      - "8081:8081"
+    image: user-service:v2
     env_file:
       - .env
     environment:
-      DB_HOST: ecommerce-mysql
+      DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: user_db
+    depends_on:
+      mysql:
+        condition: service_healthy
     networks:
-      - ecommerce-network
+      - app-network
     restart: unless-stopped
 
+  # ---------------- PRODUCT SERVICE ----------------
   product-service:
     build:
       context: ./backend/product-service
-    image: product-service:v1
-    ports:
-      - "8082:8082"
+    image: product-service:v2
     env_file:
       - .env
     environment:
-      DB_HOST: ecommerce-mysql
+      DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: product_db
+    depends_on:
+      mysql:
+        condition: service_healthy
     networks:
-      - ecommerce-network
+      - app-network
     restart: unless-stopped
 
+  # ---------------- ORDER SERVICE ----------------
   order-service:
     build:
       context: ./backend/order-service
-    image: order-service:v1
-    ports:
-      - "8083:8083"
+    image: order-service:v2
     env_file:
       - .env
     environment:
-      DB_HOST: ecommerce-mysql
+      DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: order_db
       PRODUCT_SERVICE_URL: http://product-service:8082
     depends_on:
-      - product-service
+      mysql:
+        condition: service_healthy
+      product-service:
+        condition: service_started
     networks:
-      - ecommerce-network
+      - app-network
     restart: unless-stopped
 
+  # ---------------- PRODUCT SEED ----------------
+  product-seed:
+    image: mysql:8.0
+    env_file:
+      - .env
+    volumes:
+      - ./mysql/init/01-products.sql:/seed/01-products.sql:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+      product-service:
+        condition: service_started
+    networks:
+      - app-network
+    command: >
+      sh -c '
+      echo "Waiting for products table...";
+      until mysql -h mysql -u"$${DB_USERNAME}" -p"$${DB_PASSWORD}" -Nse
+      "SELECT COUNT(*) FROM information_schema.tables
+      WHERE table_schema='\''product_db'\''
+      AND table_name='\''products'\'';" | grep -q 1;
+      do
+        sleep 5;
+      done;
+      echo "Products table is ready. Inserting sample products...";
+      mysql -h mysql -u"$${DB_USERNAME}" -p"$${DB_PASSWORD}" product_db
+      < /seed/01-products.sql;
+      echo "Product seeding completed."
+      '
+    restart: "no"
+
+
+
+  # ---------------- FRONTEND ----------------
   frontend:
     build:
       context: ./frontend
@@ -61,11 +127,17 @@ services:
       - user-service
       - product-service
       - order-service
+      - product-seed
     networks:
-      - ecommerce-network
+      - app-network
     restart: unless-stopped
 
+# ---------------- NETWORK ----------------
 networks:
-  ecommerce-network:
-    external: true
-    name: ecommerce-network
+  app-network:
+    name: app-network
+    driver: bridge
+
+# ---------------- VOLUME ----------------
+volumes:
+  mysql-data:
